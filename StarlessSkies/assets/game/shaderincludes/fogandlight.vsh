@@ -30,53 +30,65 @@ uniform int pointLightQuantity;
 vec4 applyLightWithoutPointLight(vec4 sunColor, vec4 blockColor, float bGlow) {
     float bSun = (sunColor.r + sunColor.g + sunColor.b)/3;
     float bBlock = (blockColor.r + blockColor.g + blockColor.b)/3;
-
-    // 1. Mix colors according to their brightness (very bright light has more influence on the color)
-	vec4 rgba = (2 * bSun * sunColor + bBlock * blockColor) / (2 * bSun + bBlock);
-
+	
+	// 1. Mix colors according to their brightness (very bright light has more influence on the color)
+    vec4 rgba = (2 * bSun * sunColor + bBlock * blockColor) / (2 * bSun + bBlock);
+	
 	// 2. Fix brightness
-	rgba *= max(bGlow, max(bSun, bBlock)) / ((rgba.r + rgba.g + rgba.b) / 3);
-
+    rgba *= max(bGlow, max(bSun, bBlock)) / ((rgba.r + rgba.g + rgba.b) / 3);
+	
 #if SHADOWQUALITY > 0
 	blockBrightness = clamp(max(bGlow, bBlock) - bSun/2, 0.0, 1.0);
 #endif
-
+	
 	// 4. Always fully opaque
     rgba.a = 1;
 	
     return rgba;
 }
 
-vec4 getPointLightRgbv(vec3 worldPos) {
+vec4 getPointLightRgbv(vec3 worldPos, float sunlightIntensity)
+{
 #if DYNLIGHTS == 0
     return vec4(0);
 #else
-    vec4 pointColSum = vec4(0);
-    float bPointBrightSum = 0;
+	vec4 pointColSum = vec4(0);
+	float bPointBrightSum = 0;
+		
+	for (int i = 0; i < pointLightQuantity; i++) {
+		float lightDistance = length(vec3(worldPos.x - pointLights[i].x, worldPos.y - pointLights[i].y, worldPos.z - pointLights[i].z));
+		vec3 plc = pointLightColors[i];
+		if (plc.r + plc.g + plc.b < 0.02) continue;
+		
+		vec3 color = normalize(plc);
+		float range = plc.r / color.r;
+		
+		// fugly hack for lightning 
+		float extra = 1 - sunlightIntensity;
+		if (range >= 50) extra = 25;
+		
+		range = min(25, range);
+		if (lightDistance > range) continue;
+			
+		float bright = (color.r + color.g + color.b) / 3;
+		
+		float strength = max(0, bright * (max(1 - lightDistance / range, 0) + min(range/15,  1 / lightDistance) * extra));
+		
+		pointColSum.w = max(pointColSum.w, strength);
+		bPointBrightSum += strength;
+		
+		pointColSum.r += color.r * strength;
+		pointColSum.g += color.g * strength;
+		pointColSum.b += color.b * strength;
+	}
 
-    for (int i = 0; i < pointLightQuantity; i++) {
-        vec4 lightVec = -vec4(worldPos.x - pointLights[i].x, worldPos.y - pointLights[i].y, worldPos.z - pointLights[i].z, 1);
-        vec3 color = pointLightColors[i];
-
-        float dist = pow(1.35, length(lightVec));
-        float bright = (color.r + color.g + color.b);
-		float strength = min(bright/3, bright / dist);
-
-        pointColSum.w = max(pointColSum.w, strength);
-        bPointBrightSum += strength;
-
-        pointColSum.r += color.r * strength;
-        pointColSum.g += color.g * strength;
-        pointColSum.b += color.b * strength;
-    }
-
-    if (bPointBrightSum > 0) {
-        pointColSum.rgb /= max(1, bPointBrightSum);
-    }
-
-    pointColSum.w /= max(1, glitchStrengthFL * 2);
+	if (bPointBrightSum > 0) {
+		pointColSum.rgb /= max(1, bPointBrightSum);
+	}
 	
-    return pointColSum;
+	pointColSum.w /= max(1, glitchStrengthFL * 2);
+	
+	return pointColSum;
 #endif
 }
 
@@ -84,26 +96,27 @@ vec4 getPointLightRgbv(vec3 worldPos) {
 // sunColor = color of the ambient light, or the sun color really
 // lightColor = rgb is block light, a is sun light brightness
 vec4 applyLight(vec3 ambientColor, vec4 lightColor, int renderFlags, vec4 worldPos) {
-    
+	
     float bGlow = glowLevel = (renderFlags & GlowLevelBitMask) / 256.0;
     float contrast = 1.05;
-
+	
     vec3 blockLightColor = lightColor.rgb;
     // MODNOTE: disable sunlight and ambient 
-	vec3 sunLightColor = vec3(0);
+    vec3 sunLightColor = vec3(0);
 
 #if DYNLIGHTS == 0
     return applyLightWithoutPointLight(vec4(sunLightColor ,1), vec4(blockLightColor,1), bGlow);
 #else
 
-    vec4 pointColSum = getPointLightRgbv(worldPos.xyz);
-	
-    // MODNOTE: No sun brightness
-    float bSun = 0; 
-    // Block brightness
-    float bBlock = (blockLightColor.r + blockLightColor.g + blockLightColor.b)/3;
+	// Sun brightness
+	// MODNOTE: No sun brightness
+	float bSun = 0;
+	// Block brightness
+	float bBlock = (blockLightColor.r + blockLightColor.g + blockLightColor.b)/3;
 
-    
+	vec4 pointColSum = getPointLightRgbv(worldPos.xyz, bSun);
+
+		
 	if (nightVisionStrength > 0) {
 		pointColSum += vec4(0.1, 0.5, 0.1, 0.45) * nightVisionStrength;
 		sunLightColor = mix(sunLightColor, vec3(0.1, 0.5, 0.1), nightVisionStrength);
@@ -111,41 +124,41 @@ vec4 applyLight(vec3 ambientColor, vec4 lightColor, int renderFlags, vec4 worldP
 	}
 
 	
-    // Point light brightness
-    float bPoint = pointColSum.w;
+	// Point light brightness
+	float bPoint = pointColSum.w;
+	
+	bBlock /= max(1, glitchStrengthFL * 2);
 
-    bBlock /= max(1, glitchStrengthFL * 2);
+	// Light up all caves
+	bBlock = max(MINBRIGHT, bBlock);
 
-    // Light up all caves
-    bBlock = max(MINBRIGHT, bBlock);
-
-    // MODNOTE: Light cutoff for absolute darkness
+	// MODNOTE: Light cutoff for absolute darkness
     if (bBlock < 0.06) {
         bBlock = 0;
     }
 
-    bPoint /= max(1, glitchStrengthFL * 2);
-
-    // 1. Mix colors according to their brightness (very bright light has more influence on the color) - changed so the sun is gone
-    // MODNOTE: I don't really know why but this fixes the jagged shadows
-    vec3 rgba = (bBlock * blockLightColor + bPoint * pointColSum.rgb) / max(1, (bBlock + bPoint));
-
-    // 2. Fix brightness
-    float bMax = max(bGlow, max(bPoint, bBlock));
-
-    blockLight = rgba;
-
+	bPoint /= max(1, glitchStrengthFL * 2);	
+	
+	// 1. Mix colors according to their brightness (very bright light has more influence on the color)
+	// MODNOTE: I don't really know why but clamping the bBlock + bPoint fixes the jagged shadows
+	vec3 rgba = (bBlock * blockLightColor + bPoint * pointColSum.rgb) / max(1, (bBlock + bPoint));
+	
+	// 2. Fix brightness
+	float bMax = max(bGlow, max(bPoint, bBlock));
+	
+	blockLight = rgba;
+	
 #if SHADOWQUALITY > 0
-    blockBrightness = clamp(max(bGlow, max(bPoint, bBlock)), 0.0, 1.0);
+	blockBrightness = clamp(max(bGlow, max(bPoint, bBlock)), 0.0, 1.0);
 #endif
-
-    // MODNOTE: I don't really know why but this fixes the jagged shadows
-    rgba *= bMax / max(0.00001, ((rgba.r + rgba.g + rgba.b) / 3));
-
+	
+	// MODNOTE: I don't really know why but clamping it to some low value fixes the jagged shadows
+	rgba *= bMax / max(0.00001, ((rgba.r + rgba.g + rgba.b) / 3));
+	
 	rgba *= 1 + bGlow/4;
-    
-    rgba *= contrast;
-
+	
+	rgba *= contrast;
+	
 	/*if (nightVisionStrength > 0)
 	{
 		vec3 nightvision = vec3(
@@ -156,7 +169,7 @@ vec4 applyLight(vec3 ambientColor, vec4 lightColor, int renderFlags, vec4 worldP
 		rgba.rgb = mix(rgba.rgb, nightvision, nightVisionStrength);
 	}*/
 	
-    return vec4(rgba, 1);
+	return vec4(rgba, 1);
 #endif
 }
 
@@ -166,15 +179,15 @@ float getFogLevel(vec4 worldPos, float fogMin, float fogDensity) {
     float depth = length(worldPos.xyz);
     float clampedDepth = min(250, depth);
     float heightDiff = worldPos.y - flatFogStart;
-	float extraDistanceFog = max(-flatFogDensity * clampedDepth * (flatFogStart) / 60, 0); // div 60 was 160 before, at 160 thick flat fog looks broken when looking at trees
+    float extraDistanceFog = max(-flatFogDensity * clampedDepth * (flatFogStart) / 60, 0); // div 60 was 160 before, at 160 thick flat fog looks broken when looking at trees
     float distanceFog = 1 - 1 / exp(clampedDepth * fogDensity + extraDistanceFog);
-
+	
     float flatFog = 1 - 1 / exp(heightDiff * flatFogDensity);
-
+	
     float val = max(flatFog, distanceFog);
     float nearnessToPlayer = clamp((8-depth)/8, 0.0, 0.9);
     val = max(min(0.04, val), val - nearnessToPlayer);
-
+	
 	// Needs to be added after so that underwater fog still gets applied. 
     val += fogMin;
 		
@@ -186,7 +199,7 @@ float getFogLevel(vec4 worldPos, float fogMin, float fogDensity) {
 vec4 applyFog(vec4 worldPos, vec4 rgbaPixel, vec4 rgbaFog, float fogMin, float fogDensity) {
     float amount = getFogLevel(worldPos, fogMin, fogDensity);
     vec4 outcolor = vec4(mix(rgbaPixel.rgb, rgbaFog.rgb, amount), rgbaPixel.a * rgbaFog.a);
-
+	
     outcolor = applySpheresFog(outcolor, amount, worldPos.xyz);
 	
     return outcolor;
