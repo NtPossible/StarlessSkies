@@ -10,8 +10,8 @@ float getSkyMurkiness() {
 	
 	// Smoother ocean edge
 	float ldepth1 = linearDepth(texture(liquidDepth, gl_FragCoord.xy/frameSize.xy).r);
-	float ldepth2 = linearDepth(texture(liquidDepth, (gl_FragCoord.xy + vec2(0,2))/frameSize.xy).r);
-	float ldepth3 = linearDepth(texture(liquidDepth, (gl_FragCoord.xy + vec2(0,4))/frameSize.xy).r);
+	float ldepth2 = linearDepth(texture(liquidDepth, (gl_FragCoord.xy + vec2(0,3))/frameSize.xy).r);
+	float ldepth3 = linearDepth(texture(liquidDepth, (gl_FragCoord.xy + vec2(0,6))/frameSize.xy).r);
 	
 	return 1-(ldepth1+ldepth2+ldepth3)/3.0;
 }
@@ -28,12 +28,12 @@ float getUnderwaterMurkiness() {
 	float ldepth = linearDepth(
 		max(
 			texture(liquidDepth, gl_FragCoord.xy/frameSize.xy).r,
-			texture(liquidDepth, (gl_FragCoord.xy + vec2(0,2))/frameSize.xy).r
+			texture(liquidDepth, (gl_FragCoord.xy + vec2(0,3))/frameSize.xy).r
 		)
 	);
 	
 	float fdepth = linearDepth(gl_FragCoord.z);
-	return clamp(max(0, fdepth - ldepth)*600.0, 0.0, 1.0);
+	return clamp(max(0.0, fdepth - ldepth)*350.0, 0.0, 1.0);
 }
 
 // MODNOTE: Changed water murk colour to black

@@ -57,7 +57,7 @@ float getFogAmountForSky(vec3 skyPosition, vec3 skyPosNorm, float sealevelOffset
 	
 	float density = invHorizonDistance * (0.6 + noise(rndPos)/3);
 
-	float fac = max(0, density - 0.5) * max(min(1, 5 * fogAmount), horizonFog);
+	float fac = max(0.0, density - 0.5) * max(min(1, 5 * fogAmount), horizonFog);
 	fogAmount += fac;
 	
 	fogAmount = clamp(fogAmount, 0, 1);
@@ -79,5 +79,5 @@ vec4 getSkyGlowAt(vec3 skyPosition, vec3 sunPosition, float sealevelOffsetFactor
 {
     return vec4(0.0, 0.0, 0.0, 1.0);
 }
-
+	
 
